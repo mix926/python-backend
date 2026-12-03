@@ -57,6 +57,10 @@ class AppConstants {
   static const String attendanceEndpoint = '/api/v1/attendance/';
   static const String checkInEndpoint    = '/api/v1/attendance/check-in';
   static const String checkOutEndpoint   = '/api/v1/attendance/check-out';
+  static const String attendanceMeEndpoint  = '/api/v1/attendance/me';
+  static const String attendanceMyEndpoint  = '/api/v1/attendance/my';
+  static const String attendanceAllEndpoint = '/api/v1/attendance/all';
+  static const String attendanceAdminAddEndpoint = '/api/v1/attendance/admin/add';
 
   // ── Payroll ───────────────────────────────────────────────────
   static const String payrollEndpoint            = '/api/v1/payroll/';

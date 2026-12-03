@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../../data/models/attendance_model.dart';
+import '../../data/models/attendance_user_info_model.dart';
+import '../../data/models/team_attendance_model.dart';
 
 @immutable
 abstract class AttendanceState {}
@@ -15,9 +17,13 @@ class AttendanceLoadedState extends AttendanceState {
   /// Today's attendance (null = not checked in yet)
   final AttendanceModel? todayAttendance;
 
+  /// Current user's info + stats (for the user info card)
+  final AttendanceUserInfo? userInfo;
+
   AttendanceLoadedState({
     required this.attendances,
     this.todayAttendance,
+    this.userInfo,
   });
 }
 
@@ -35,4 +41,19 @@ class AttendanceOperationSuccessState extends AttendanceState {
 class AttendanceErrorState extends AttendanceState {
   final String message;
   AttendanceErrorState(this.message);
+}
+
+/// Management view loaded: all staff attendance records (ADMIN/MANAGER)
+class TeamAttendanceLoadedState extends AttendanceState {
+  final List<TeamAttendanceRecord> records;
+
+  /// Active filters (for reloading / showing chips)
+  final String? dateFrom;
+  final String? dateTo;
+
+  TeamAttendanceLoadedState({
+    required this.records,
+    this.dateFrom,
+    this.dateTo,
+  });
 }

@@ -18,6 +18,10 @@ class LeaveCreate(LeaveBase):
 class LeaveResponse(LeaveBase):
     id: str
     employee_id: str
+    employee_full_name: Optional[str] = None   # always populated via JOIN
+    employee_email: Optional[str] = None
+    employee_position: Optional[str] = None
+    employee_role: Optional[str] = None
     status: str
     created_at: datetime
 

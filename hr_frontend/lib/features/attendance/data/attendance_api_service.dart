@@ -1,6 +1,9 @@
 import 'package:dio/dio.dart';
+import '../../../../core/utils/constants.dart';
 import '../../../../core/errors/result.dart';
 import 'models/attendance_model.dart';
+import 'models/attendance_user_info_model.dart';
+import 'models/team_attendance_model.dart';
 
 class AttendanceApiService {
   final Dio _dio;
@@ -46,9 +49,82 @@ class AttendanceApiService {
     }
   }
 
+  Future<Result<AttendanceUserInfo>> getMyInfo() async {
+    try {
+      final response = await _dio.get(AppConstants.attendanceMeEndpoint);
+      return Result.success(AttendanceUserInfo.fromJson(response.data));
+    } on DioException catch (e) {
+      return Result.failure(ServerFailure(
+        message: _extractDetail(e, 'Failed to load user info'),
+      ));
+    } catch (e) {
+      return Result.failure(ServerFailure(message: e.toString()));
+    }
+  }
+
+  /// The current user's OWN records (correct for ADMIN/MANAGER too).
+  /// Admin/Manager manually add (or update) an attendance record for any employee.
+  Future<Result<TeamAttendanceRecord>> adminAddAttendance({
+    required String employeeId,
+    required String date,
+    String? checkInTime,
+    String? checkOutTime,
+    String status = 'PRESENT',
+  }) async {
+    try {
+      final response = await _dio.post(
+        AppConstants.attendanceAdminAddEndpoint,
+        data: {
+          'employee_id':     employeeId,
+          'date':            date,
+          'check_in_time':   checkInTime,
+          'check_out_time':  checkOutTime,
+          'status':          status,
+        },
+      );
+      return Result.success(TeamAttendanceRecord.fromJson(response.data));
+    } on DioException catch (e) {
+      return Result.failure(ServerFailure(
+        message: _extractDetail(e, 'Failed to add attendance record'),
+      ));
+    } catch (e) {
+      return Result.failure(ServerFailure(message: e.toString()));
+    }
+  }
+
+  /// Management view: all staff attendance with employee info.
+  /// Only ADMIN/MANAGER tokens succeed (backend returns 403 otherwise).
+  Future<Result<List<TeamAttendanceRecord>>> getAllAttendances({
+    String? dateFrom,
+    String? dateTo,
+    String? employeeId,
+  }) async {
+    try {
+      final query = <String, dynamic>{};
+      if (dateFrom != null) query['date_from'] = dateFrom;
+      if (dateTo != null) query['date_to'] = dateTo;
+      if (employeeId != null) query['employee_id'] = employeeId;
+
+      final response = await _dio.get(
+        AppConstants.attendanceAllEndpoint,
+        queryParameters: query,
+      );
+      final List<dynamic> data = response.data;
+      return Result.success(
+        data.map((json) => TeamAttendanceRecord.fromJson(json)).toList(),
+      );
+    } on DioException catch (e) {
+      return Result.failure(ServerFailure(
+        message: _extractDetail(e, 'Failed to load team attendance'),
+      ));
+    } catch (e) {
+      return Result.failure(ServerFailure(message: e.toString()));
+    }
+  }
+
   Future<Result<List<AttendanceModel>>> getAttendances() async {
     try {
-      final response = await _dio.get('/api/v1/attendance/');
+      final response = await _dio.get(AppConstants.attendanceMyEndpoint);
       final List<dynamic> data = response.data;
       return Result.success(data.map((json) => AttendanceModel.fromJson(json)).toList());
     } on DioException catch (e) {
