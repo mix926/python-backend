@@ -4,6 +4,7 @@ import '../../../../core/errors/result.dart';
 import 'models/attendance_model.dart';
 import 'models/attendance_user_info_model.dart';
 import 'models/team_attendance_model.dart';
+import 'models/today_overview_model.dart';
 
 class AttendanceApiService {
   final Dio _dio;
@@ -116,6 +117,23 @@ class AttendanceApiService {
     } on DioException catch (e) {
       return Result.failure(ServerFailure(
         message: _extractDetail(e, 'Failed to load team attendance'),
+      ));
+    } catch (e) {
+      return Result.failure(ServerFailure(message: e.toString()));
+    }
+  }
+
+  /// Real-time staff roster for today (ADMIN/MANAGER only).
+  /// Includes every active employee, even those who have not checked in.
+  Future<Result<TodayOverview>> getTodayOverview() async {
+    try {
+      final response =
+          await _dio.get(AppConstants.attendanceTodayOverviewEndpoint);
+      return Result.success(
+          TodayOverview.fromJson(response.data as Map<String, dynamic>));
+    } on DioException catch (e) {
+      return Result.failure(ServerFailure(
+        message: _extractDetail(e, 'Failed to load today overview'),
       ));
     } catch (e) {
       return Result.failure(ServerFailure(message: e.toString()));

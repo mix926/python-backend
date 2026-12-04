@@ -1,4 +1,6 @@
 // lib/features/attendance/presentation/attendance_screen.dart
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
@@ -9,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../data/models/attendance_model.dart';
 import '../data/models/attendance_user_info_model.dart';
 import '../data/models/team_attendance_model.dart';
+import '../data/models/today_overview_model.dart';
 import 'add_attendance_record_page.dart';
 import 'bloc/attendance_bloc.dart';
 import 'bloc/attendance_event.dart';
@@ -49,6 +52,30 @@ class _AttendanceBodyState extends State<_AttendanceBody> {
       GetIt.instance<AuthSession>()
           .role
           .hasPermission(Permission.attendanceReadAll);
+
+  /// Auto-refresh interval for the real-time roster.
+  static const _rosterRefreshInterval = Duration(seconds: 30);
+  Timer? _rosterTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isManager) {
+      _rosterTimer = Timer.periodic(_rosterRefreshInterval, (_) {
+        if (mounted) {
+          context
+              .read<AttendanceBloc>()
+              .add(RefreshTodayOverviewEvent());
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _rosterTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _onRefresh() async {
     if (_isManager) {
@@ -204,23 +231,27 @@ class _AttendanceBodyState extends State<_AttendanceBody> {
   List<Widget> _buildTeamSliver(
       BuildContext context, TeamAttendanceLoadedState state) {
     final records = state.records;
+    final overview = state.overview;
 
-    final present = records.where((r) => r.status.toUpperCase() == 'PRESENT').length;
-    final late    = records.where((r) => r.status.toUpperCase() == 'LATE').length;
-    final absent  = records.where((r) => r.status.toUpperCase() == 'ABSENT').length;
+    // Summary numbers: prefer the live overview (covers the whole roster,
+    // including people with no record yet), fall back to history counts.
+    final totalStaff = overview?.totalEmployees ?? records.length;
+    final present = overview?.present
+        ?? records.where((r) => r.status.toUpperCase() == 'PRESENT').length;
+    final late = overview?.late
+        ?? records.where((r) => r.status.toUpperCase() == 'LATE').length;
+    final absent = overview?.absent
+        ?? records.where((r) => r.status.toUpperCase() == 'ABSENT').length;
+    final notCheckedIn =
+        overview?.notCheckedIn ?? (totalStaff - present - late - absent).clamp(0, totalStaff);
 
     return [
-      // ── Summary strip ─────────────────────────────────────────
+      // ── Live summary strip ────────────────────────────────────
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
           child: Row(
             children: [
-              Expanded(
-                  child: _summaryChip(context,
-                      label: 'Total', value: '${records.length}',
-                      color: AppColors.primary)),
-              const SizedBox(width: 8),
               Expanded(
                   child: _summaryChip(context,
                       label: 'Present', value: '$present',
@@ -233,6 +264,11 @@ class _AttendanceBodyState extends State<_AttendanceBody> {
               const SizedBox(width: 8),
               Expanded(
                   child: _summaryChip(context,
+                      label: 'Not In', value: '$notCheckedIn',
+                      color: AppColors.textSecondary)),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: _summaryChip(context,
                       label: 'Absent', value: '$absent',
                       color: AppColors.error)),
             ],
@@ -240,7 +276,62 @@ class _AttendanceBodyState extends State<_AttendanceBody> {
         ),
       ),
 
-      // ── Section label ─────────────────────────────────────────
+      // ── Today's live roster ────────────────────────────────────
+      if (overview != null) ...[
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+            child: Row(
+              children: [
+                const Icon(Icons.sensors_rounded,
+                    size: 14, color: AppColors.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'TODAY\'S LIVE ROSTER — ${overview.totalEmployees} STAFF',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textSecondary(context),
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+                // Auto-refresh indicator
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.autorenew_rounded,
+                        size: 12, color: AppTheme.textSecondary(context)),
+                    const SizedBox(width: 3),
+                    Text(
+                      '30s',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) =>
+                  _RosterCard(employee: overview.employees[index]),
+              childCount: overview.employees.length,
+            ),
+          ),
+        ),
+      ],
+
+      // ── Section label: history ─────────────────────────────────
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
@@ -1333,3 +1424,219 @@ class _TeamRecordCard extends StatelessWidget {
     }
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Live Roster Card — one active employee, real-time today status
+// ─────────────────────────────────────────────────────────────────────────────
+class _RosterCard extends StatelessWidget {
+  final EmployeeTodayStatus employee;
+  const _RosterCard({required this.employee});
+
+  @override
+  Widget build(BuildContext context) {
+    final live = _liveStatus;
+
+    final subtitle = [
+      if ((employee.position ?? '').isNotEmpty) employee.position,
+      if ((employee.department ?? '').isNotEmpty) employee.department,
+    ].join(' • ');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: AppTheme.cardDecorationOf(context, radius: 14),
+      child: Row(
+        children: [
+          // Avatar with live-dot for people currently checked in
+          Stack(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: AppColors.primaryLight,
+                child: Text(
+                  employee.initials,
+                  style: const TextStyle(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              if (live == _LiveStatus.inNow || live == _LiveStatus.inLate)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: live == _LiveStatus.inLate
+                          ? AppColors.warning
+                          : AppColors.success,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: AppTheme.surface(context), width: 2),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 12),
+
+          // Name + info + times
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        employee.employeeName,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.titleMedium.copyWith(
+                          color: AppTheme.textPrimary(context),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if ((employee.role ?? '').isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: _roleBg(employee.role),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          employee.role!.toUpperCase(),
+                          style: TextStyle(
+                            color: _roleColor(employee.role),
+                            fontSize: 8,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppTheme.textSecondary(context),
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(Icons.login_rounded,
+                        size: 12,
+                        color: employee.hasCheckedIn
+                            ? AppColors.success
+                            : AppTheme.textSecondary(context)),
+                    const SizedBox(width: 3),
+                    Text(
+                      employee.checkInShort ?? '--:--',
+                      style: AppTextStyles.bodySmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: employee.hasCheckedIn
+                            ? null
+                            : AppTheme.textSecondary(context),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Icon(Icons.logout_rounded,
+                        size: 12,
+                        color: employee.isDoneForToday
+                            ? AppColors.error
+                            : AppTheme.textSecondary(context)),
+                    const SizedBox(width: 3),
+                    Text(
+                      employee.checkOutShort ?? '--:--',
+                      style: AppTextStyles.bodySmall.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: employee.isDoneForToday
+                            ? null
+                            : AppTheme.textSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // Live status chip
+          _liveStatusChip(context, live),
+        ],
+      ),
+    );
+  }
+
+  // ── Live status helpers ────────────────────────────────────────
+  _LiveStatus get _liveStatus {
+    if (employee.notCheckedIn) return _LiveStatus.notIn;
+    switch ((employee.todayStatus ?? '').toUpperCase()) {
+      case 'ABSENT':
+        return _LiveStatus.absent;
+      case 'LATE':
+        return employee.isDoneForToday
+            ? _LiveStatus.done
+            : _LiveStatus.inLate;
+      case 'PRESENT':
+        return employee.isDoneForToday ? _LiveStatus.done : _LiveStatus.inNow;
+      default:
+        return _LiveStatus.notIn;
+    }
+  }
+
+  Widget _liveStatusChip(BuildContext context, _LiveStatus live) {
+    final (label, color, bg) = switch (live) {
+      _LiveStatus.inNow   => ('In', AppColors.success, AppColors.successLight),
+      _LiveStatus.inLate  => ('Late', AppColors.warning, AppColors.warningLight),
+      _LiveStatus.done    => ('Done', AppColors.primary, AppColors.primaryLight),
+      _LiveStatus.absent  => ('Absent', AppColors.error, AppColors.errorLight),
+      _LiveStatus.notIn   => ('Not In', AppColors.textSecondary, AppColors.divider),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color, fontSize: 10, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  Color _roleColor(String? role) {
+    switch ((role ?? '').toUpperCase()) {
+      case 'ADMIN':
+        return AppColors.secondary;
+      case 'MANAGER':
+        return AppColors.primary;
+      default:
+        return AppColors.textSecondary;
+    }
+  }
+
+  Color _roleBg(String? role) {
+    switch ((role ?? '').toUpperCase()) {
+      case 'ADMIN':
+        return AppColors.secondary.withValues(alpha: 0.12);
+      case 'MANAGER':
+        return AppColors.primaryLight;
+      default:
+        return AppColors.divider;
+    }
+  }
+}
+
+enum _LiveStatus { inNow, inLate, done, absent, notIn }

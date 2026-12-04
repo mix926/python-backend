@@ -14,6 +14,10 @@ class LoadTeamAttendanceEvent extends AttendanceEvent {
   LoadTeamAttendanceEvent({this.dateFrom, this.dateTo});
 }
 
+/// Periodic refresh of the real-time overview only (no loading state —
+/// keeps the manager view usable while it updates every ~30s).
+class RefreshTodayOverviewEvent extends AttendanceEvent {}
+
 /// Check in for today
 class CheckInEvent extends AttendanceEvent {}
 

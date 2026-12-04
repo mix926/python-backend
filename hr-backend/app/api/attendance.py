@@ -284,6 +284,113 @@ def _attendance_dict(r: AttendanceModel) -> dict:
   }
 
 
+class EmployeeTodayStatus(BaseModel):
+  """One row per active employee — their today record or null if not checked in."""
+  employee_id: str
+  employee_name: str
+  employee_email: Optional[str] = None
+  position: Optional[str] = None
+  department: Optional[str] = None
+  role: Optional[str] = None
+
+  # today record fields — null means employee has not checked in yet
+  attendance_id: Optional[int] = None
+  check_in_time: Optional[datetime] = None
+  check_out_time: Optional[datetime] = None
+  today_status: Optional[str] = None   # PRESENT | LATE | ABSENT | null = not_checked_in
+
+
+class TodayOverviewResponse(BaseModel):
+  date: str
+  total_employees: int
+  present: int
+  late: int
+  absent: int
+  not_checked_in: int
+  employees: List[EmployeeTodayStatus]
+
+
+@router.get("/today-overview", response_model=TodayOverviewResponse)
+def get_today_overview(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+  """Real-time staff roster for today.
+
+  Returns every active employee alongside their attendance record for today
+  (or null fields if they haven't checked in yet).
+  Access: ADMIN and MANAGER only.
+  """
+  _require_admin_or_manager(current_user)
+
+  today_str = datetime.now().strftime("%Y-%m-%d")
+
+  # All active employees (exclude resigned / terminated)
+  employees = (
+      db.query(Employee)
+      .options(joinedload(Employee.department))
+      .filter(Employee.is_active == True)  # noqa: E712
+      .order_by(Employee.first_name, Employee.last_name)
+      .all()
+  )
+
+  # Index today's attendance records by employee_id for O(1) lookup
+  today_records = (
+      db.query(AttendanceModel)
+      .filter(AttendanceModel.date == today_str)
+      .all()
+  )
+  record_map: dict = {r.employee_id: r for r in today_records}
+
+  present = 0
+  late = 0
+  absent = 0
+  not_checked_in = 0
+
+  result_rows: List[EmployeeTodayStatus] = []
+  for emp in employees:
+    role_val = (emp.role.value if hasattr(emp.role, "value") else str(emp.role))
+    rec = record_map.get(emp.id)
+
+    if rec is None:
+      not_checked_in += 1
+      today_status = None
+    else:
+      s = (rec.status or "").upper()
+      today_status = s
+      if s == "PRESENT":
+        present += 1
+      elif s == "LATE":
+        late += 1
+      elif s == "ABSENT":
+        absent += 1
+      else:
+        not_checked_in += 1
+
+    result_rows.append(EmployeeTodayStatus(
+        employee_id=emp.id,
+        employee_name=f"{emp.first_name or ''} {emp.last_name or ''}".strip(),
+        employee_email=emp.email,
+        position=emp.position,
+        department=(emp.department.name if emp.department else None),
+        role=role_val,
+        attendance_id=rec.id if rec else None,
+        check_in_time=rec.check_in_time if rec else None,
+        check_out_time=rec.check_out_time if rec else None,
+        today_status=today_status,
+    ))
+
+  return TodayOverviewResponse(
+      date=today_str,
+      total_employees=len(employees),
+      present=present,
+      late=late,
+      absent=absent,
+      not_checked_in=not_checked_in,
+      employees=result_rows,
+  )
+
+
 @router.get("/all", response_model=List[TeamAttendanceResponse])
 def get_all_attendances(
     date_from: Optional[str] = None,   # YYYY-MM-DD

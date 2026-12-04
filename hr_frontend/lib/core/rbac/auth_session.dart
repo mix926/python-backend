@@ -106,14 +106,9 @@ class AuthSession {
     String? firstName,
     String? lastName,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('jwt_token', token);
-    await prefs.setString('role', role.value);
-    await prefs.setString('user_id', userId);
-    await prefs.setString('email', email);
-    if (firstName != null) await prefs.setString('first_name', firstName);
-    if (lastName != null) await prefs.setString('last_name', lastName);
-
+    // Set the in-memory session immediately so any synchronous reads
+    // (e.g. permission checks during navigation) see the correct role
+    // before the async SharedPreferences writes finish.
     startSession(
       token: token,
       role: role,
@@ -122,6 +117,15 @@ class AuthSession {
       firstName: firstName,
       lastName: lastName,
     );
+
+    // Write to SharedPreferences in the background for session restore on restart.
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('jwt_token', token);
+    await prefs.setString('role', role.value);
+    await prefs.setString('user_id', userId);
+    await prefs.setString('email', email);
+    if (firstName != null) await prefs.setString('first_name', firstName);
+    if (lastName != null) await prefs.setString('last_name', lastName);
   }
 
   /// Clear all session state and persisted credentials.

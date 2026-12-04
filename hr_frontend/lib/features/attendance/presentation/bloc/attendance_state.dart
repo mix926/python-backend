@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/models/attendance_model.dart';
 import '../../data/models/attendance_user_info_model.dart';
 import '../../data/models/team_attendance_model.dart';
+import '../../data/models/today_overview_model.dart';
 
 @immutable
 abstract class AttendanceState {}
@@ -47,12 +48,17 @@ class AttendanceErrorState extends AttendanceState {
 class TeamAttendanceLoadedState extends AttendanceState {
   final List<TeamAttendanceRecord> records;
 
+  /// Real-time roster for today (may be null if the overview endpoint
+  /// failed while the history list still loaded).
+  final TodayOverview? overview;
+
   /// Active filters (for reloading / showing chips)
   final String? dateFrom;
   final String? dateTo;
 
   TeamAttendanceLoadedState({
     required this.records,
+    this.overview,
     this.dateFrom,
     this.dateTo,
   });
