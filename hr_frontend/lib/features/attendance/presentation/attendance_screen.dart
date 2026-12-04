@@ -16,6 +16,8 @@ import 'add_attendance_record_page.dart';
 import 'bloc/attendance_bloc.dart';
 import 'bloc/attendance_event.dart';
 import 'bloc/attendance_state.dart';
+import 'widgets/attendance_filter_widget.dart';
+import 'widgets/attendance_list_widget.dart';
 
 class AttendanceScreen extends StatelessWidget {
   const AttendanceScreen({super.key});
@@ -246,6 +248,24 @@ class _AttendanceBodyState extends State<_AttendanceBody> {
         overview?.notCheckedIn ?? (totalStaff - present - late - absent).clamp(0, totalStaff);
 
     return [
+      // ── Filter Widget ───────────────────────────────────────────
+      SliverToBoxAdapter(
+        child: AttendanceFilterWidget(
+          initialDateFrom: state.dateFrom,
+          initialDateTo: state.dateTo,
+          initialStatusFilter: state.statusFilter,
+          initialSearchQuery: state.searchQuery,
+          onApplyFilter: (dateFrom, dateTo, statusFilter, searchQuery) {
+            context.read<AttendanceBloc>().add(FilterTeamAttendanceEvent(
+              dateFrom: dateFrom,
+              dateTo: dateTo,
+              statusFilter: statusFilter,
+              searchQuery: searchQuery,
+            ));
+          },
+        ),
+      ),
+
       // ── Live summary strip ────────────────────────────────────
       SliverToBoxAdapter(
         child: Padding(
@@ -366,10 +386,13 @@ class _AttendanceBodyState extends State<_AttendanceBody> {
         )
       else
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+          padding: const EdgeInsets.fromLTRB(0, 0, 0, 100),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
-              (context, index) => _TeamRecordCard(record: records[index]),
+              (context, index) => TableLikeAttendanceCard(
+                record: records[index],
+                index: index,
+              ),
               childCount: records.length,
             ),
           ),

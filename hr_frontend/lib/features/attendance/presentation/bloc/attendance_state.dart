@@ -55,11 +55,15 @@ class TeamAttendanceLoadedState extends AttendanceState {
   /// Active filters (for reloading / showing chips)
   final String? dateFrom;
   final String? dateTo;
+  final Set<String>? statusFilter;    // Set of: PRESENT, LATE, ABSENT, NOT_CHECKED_IN
+  final String? searchQuery;
 
   TeamAttendanceLoadedState({
     required this.records,
     this.overview,
     this.dateFrom,
     this.dateTo,
+    this.statusFilter,
+    this.searchQuery,
   });
 }

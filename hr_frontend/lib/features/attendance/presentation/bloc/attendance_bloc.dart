@@ -14,6 +14,7 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
   AttendanceBloc(this._apiService) : super(AttendanceInitialState()) {
     on<LoadAttendancesEvent>(_onLoadAttendances);
     on<LoadTeamAttendanceEvent>(_onLoadTeamAttendance);
+    on<FilterTeamAttendanceEvent>(_onFilterTeamAttendance);
     on<RefreshTodayOverviewEvent>(_onRefreshTodayOverview);
     on<CheckInEvent>(_onCheckIn);
     on<CheckOutEvent>(_onCheckOut);
@@ -66,6 +67,66 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
     ));
   }
 
+  /// Filter the team attendance records by date range, status, and search query.
+  /// This applies client-side filtering on the existing loaded data.
+  Future<void> _onFilterTeamAttendance(
+    FilterTeamAttendanceEvent event,
+    Emitter<AttendanceState> emit,
+  ) async {
+    emit(AttendanceLoadingState());
+
+    // Fetch fresh data with the new date range
+    final results = await Future.wait<dynamic>([
+      _apiService.getAllAttendances(
+        dateFrom: event.dateFrom,
+        dateTo: event.dateTo,
+      ),
+      _apiService.getTodayOverview(),
+    ]);
+    final recordResult = results[0] as Result<List<TeamAttendanceRecord>>;
+    final overviewResult = results[1] as Result<TodayOverview>;
+
+    List<TeamAttendanceRecord> records = [];
+    String? failureMessage;
+
+    recordResult.fold(
+      (failure) => failureMessage = failure.message,
+      (list) => records = list,
+    );
+    if (failureMessage != null) {
+      emit(AttendanceErrorState(failureMessage!));
+      return;
+    }
+
+    // Apply client-side filtering: status and search
+    if (event.statusFilter != null && event.statusFilter!.isNotEmpty) {
+      records = records.where((r) {
+        final status = r.status.toUpperCase();
+        return event.statusFilter!.contains(status);
+      }).toList();
+    }
+
+    if (event.searchQuery != null && event.searchQuery!.isNotEmpty) {
+      records = records.where((r) => r.matchesQuery(event.searchQuery!)).toList();
+    }
+
+    // The overview is nice-to-have: if it fails we still show history.
+    TodayOverview? overview;
+    overviewResult.fold(
+      (failure) => overview = null,
+      (data) => overview = data,
+    );
+
+    emit(TeamAttendanceLoadedState(
+      records: records,
+      overview: overview,
+      dateFrom: event.dateFrom,
+      dateTo: event.dateTo,
+      statusFilter: event.statusFilter,
+      searchQuery: event.searchQuery,
+    ));
+  }
+
   /// Refresh only the live roster, preserving the current records in place.
   Future<void> _onRefreshTodayOverview(
     RefreshTodayOverviewEvent event,
@@ -86,6 +147,8 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
           overview: overview,
           dateFrom: current.dateFrom,
           dateTo: current.dateTo,
+          statusFilter: current.statusFilter,
+          searchQuery: current.searchQuery,
         ));
       },
     );
